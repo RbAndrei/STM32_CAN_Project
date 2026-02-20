@@ -22,8 +22,14 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "Nextion.h"
+#include "stm32g4xx.h"
+#include "stm32g4xx_hal.h"
 #include "stm32g4xx_hal_def.h"
+#include "stm32g4xx_hal_fdcan.h"
 #include "stm32g4xx_hal_uart.h"
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -33,7 +39,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define BOARD_ID 2
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -44,7 +50,6 @@ void buttonCallback();
 
 /* Private variables ---------------------------------------------------------*/
 FDCAN_HandleTypeDef hfdcan1;
-FDCAN_HandleTypeDef hfdcan2;
 
 UART_HandleTypeDef hlpuart1;
 UART_HandleTypeDef huart4;
@@ -54,6 +59,13 @@ DMA_HandleTypeDef hdma_uart4_rx;
 DMA_HandleTypeDef hdma_uart4_tx;
 
 /* USER CODE BEGIN PV */
+FDCAN_TxHeaderTypeDef tx_header;
+uint8_t tx_data_can[8] = "CANMSG";
+
+
+FDCAN_RxHeaderTypeDef rx_header;
+uint8_t rx_data_can[8];
+uint8_t received_data_can = 0;
 
 /* USER CODE END PV */
 
@@ -64,18 +76,16 @@ static void MX_DMA_Init(void);
 static void MX_UART4_Init(void);
 static void MX_LPUART1_UART_Init(void);
 static void MX_FDCAN1_Init(void);
-static void MX_FDCAN2_Init(void);
 /* USER CODE BEGIN PFP */
-
+static void FDCAN_Config(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-Nextion nextion;
-NexComp button1;
-NexComp button2;
-NexComp text1;
-NexComp text2;
+int __io_putchar(char ch) {
+  HAL_UART_Transmit(&hlpuart1, (uint8_t *)&ch, 1, 10);
+  return ch;
+}
 /* USER CODE END 0 */
 
 /**
@@ -111,31 +121,41 @@ int main(void)
   MX_UART4_Init();
   MX_LPUART1_UART_Init();
   MX_FDCAN1_Init();
-  MX_FDCAN2_Init();
   /* USER CODE BEGIN 2 */
-  NextionInit(&nextion, &huart4);
-  static uint8_t rxByte;
-  HAL_UART_Receive_IT(&huart4, &rxByte, 1);
+  FDCAN_Config();
 
-	NextionAddComp(&nextion, &button1, (char *)"b1", 0, 1, NULL, NULL);
-  NextionAddComp(&nextion, &button2, (char *)"b0", 1, 1, NULL, NULL);
-  NextionAddComp(&nextion, &text1, (char *)"t0", 0, 1, NULL, NULL);
-  NextionAddComp(&nextion, &text2, (char *)"t1", 1, 1, NULL, NULL);
-
-  char startmsg[] = "Finished init!";
-  HAL_UART_Transmit(&hlpuart1, (uint8_t *)startmsg, strlen(startmsg), HAL_MAX_DELAY);
+  printf("\n\rFinished initialization!\n");
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  uint32_t error_code = HAL_OK;
+
   while (1)
   {
-    HAL_Delay(1000);
-    
-    NextionSetText(&nextion, &button1, (char *)"Next");
-    NextionSetText(&nextion, &button2, (char *)"Go Back");
-    NextionSetText(&nextion, &text1, (char *)"First One");
-    NextionSetText(&nextion, &text2, (char *)"Second One");
+    error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
+    if (error_code != HAL_OK){
+      printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
+      printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
+    }
+
+    FDCAN_ProtocolStatusTypeDef status;
+    HAL_FDCAN_GetProtocolStatus(&hfdcan1, &status);
+
+    printf("\rBoard %d BusOff: %d\n", BOARD_ID, status.BusOff);
+    printf("\rBoard %d ErrorPassive: %d\n", BOARD_ID, status.ErrorPassive);
+    printf("\rBoard %d LastErrorCode: %d\n", BOARD_ID, status.LastErrorCode);
+    printf("\rBoard %d TX FIFO Free level: %lu\n\n", BOARD_ID, HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan1));
+
+    HAL_Delay(500);
+
+    if (received_data_can) {
+      received_data_can = 0;
+      printf("\rBoard %d Received message: %s\n\n", BOARD_ID, rx_data_can);
+    }
+
+    HAL_Delay(500);
+
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -211,16 +231,16 @@ static void MX_FDCAN1_Init(void)
   hfdcan1.Init.AutoRetransmission = DISABLE;
   hfdcan1.Init.TransmitPause = DISABLE;
   hfdcan1.Init.ProtocolException = DISABLE;
-  hfdcan1.Init.NominalPrescaler = 16;
+  hfdcan1.Init.NominalPrescaler = 17;
   hfdcan1.Init.NominalSyncJumpWidth = 1;
-  hfdcan1.Init.NominalTimeSeg1 = 1;
-  hfdcan1.Init.NominalTimeSeg2 = 1;
+  hfdcan1.Init.NominalTimeSeg1 = 15;
+  hfdcan1.Init.NominalTimeSeg2 = 4;
   hfdcan1.Init.DataPrescaler = 1;
   hfdcan1.Init.DataSyncJumpWidth = 1;
   hfdcan1.Init.DataTimeSeg1 = 1;
   hfdcan1.Init.DataTimeSeg2 = 1;
-  hfdcan1.Init.StdFiltersNbr = 0;
-  hfdcan1.Init.ExtFiltersNbr = 0;
+  hfdcan1.Init.StdFiltersNbr = 1;
+  hfdcan1.Init.ExtFiltersNbr = 1;
   hfdcan1.Init.TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;
   if (HAL_FDCAN_Init(&hfdcan1) != HAL_OK)
   {
@@ -229,49 +249,6 @@ static void MX_FDCAN1_Init(void)
   /* USER CODE BEGIN FDCAN1_Init 2 */
 
   /* USER CODE END FDCAN1_Init 2 */
-
-}
-
-/**
-  * @brief FDCAN2 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_FDCAN2_Init(void)
-{
-
-  /* USER CODE BEGIN FDCAN2_Init 0 */
-
-  /* USER CODE END FDCAN2_Init 0 */
-
-  /* USER CODE BEGIN FDCAN2_Init 1 */
-
-  /* USER CODE END FDCAN2_Init 1 */
-  hfdcan2.Instance = FDCAN2;
-  hfdcan2.Init.ClockDivider = FDCAN_CLOCK_DIV1;
-  hfdcan2.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
-  hfdcan2.Init.Mode = FDCAN_MODE_NORMAL;
-  hfdcan2.Init.AutoRetransmission = DISABLE;
-  hfdcan2.Init.TransmitPause = DISABLE;
-  hfdcan2.Init.ProtocolException = DISABLE;
-  hfdcan2.Init.NominalPrescaler = 16;
-  hfdcan2.Init.NominalSyncJumpWidth = 1;
-  hfdcan2.Init.NominalTimeSeg1 = 1;
-  hfdcan2.Init.NominalTimeSeg2 = 1;
-  hfdcan2.Init.DataPrescaler = 1;
-  hfdcan2.Init.DataSyncJumpWidth = 1;
-  hfdcan2.Init.DataTimeSeg1 = 1;
-  hfdcan2.Init.DataTimeSeg2 = 1;
-  hfdcan2.Init.StdFiltersNbr = 0;
-  hfdcan2.Init.ExtFiltersNbr = 0;
-  hfdcan2.Init.TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;
-  if (HAL_FDCAN_Init(&hfdcan2) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN FDCAN2_Init 2 */
-
-  /* USER CODE END FDCAN2_Init 2 */
 
 }
 
@@ -419,7 +396,54 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+static void FDCAN_Config(){
+  FDCAN_FilterTypeDef filter_config_can1;
 
+  filter_config_can1.IdType = FDCAN_STANDARD_ID;
+  filter_config_can1.FilterIndex = 0;
+  filter_config_can1.FilterType = FDCAN_FILTER_RANGE;
+  filter_config_can1.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
+  filter_config_can1.FilterID1 = 0x000;
+  filter_config_can1.FilterID2 = 0x7FF;
+
+  if (HAL_FDCAN_ConfigFilter(&hfdcan1, &filter_config_can1) != HAL_OK){
+    Error_Handler();
+  }
+
+  HAL_FDCAN_ConfigGlobalFilter(&hfdcan1,
+    FDCAN_ACCEPT_IN_RX_FIFO0,
+    FDCAN_ACCEPT_IN_RX_FIFO0,
+    FDCAN_FILTER_REMOTE,
+    FDCAN_FILTER_REMOTE);
+
+  if (HAL_FDCAN_ActivateNotification(&hfdcan1, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0) != HAL_OK){
+    Error_Handler();
+  }
+
+  if(HAL_FDCAN_Start(&hfdcan1) != HAL_OK) {
+    Error_Handler();
+  }
+
+  tx_header.Identifier = 0x400;
+  tx_header.IdType = FDCAN_STANDARD_ID;
+  tx_header.TxFrameType = FDCAN_DATA_FRAME;
+  tx_header.DataLength = FDCAN_DLC_BYTES_8;
+  tx_header.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
+  tx_header.BitRateSwitch = FDCAN_BRS_OFF;
+  tx_header.FDFormat = FDCAN_CLASSIC_CAN;
+  tx_header.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
+  tx_header.MessageMarker = 0;
+}
+
+void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs) {
+  if((RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) != RESET) {
+    if (HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &rx_header, rx_data_can) != HAL_OK) {
+      Error_Handler();
+    }
+
+    received_data_can = 1;
+  }
+}
 /* USER CODE END 4 */
 
 /**
@@ -429,6 +453,7 @@ static void MX_GPIO_Init(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
+  printf("\rEntered error handler.\n");
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
   while (1)
