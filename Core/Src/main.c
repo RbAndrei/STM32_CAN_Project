@@ -31,6 +31,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -198,6 +199,12 @@ int main(void)
       // printf("\rBoard %d LastErrorCode: %d\n", BOARD_ID, status.LastErrorCode);
       // printf("\rBoard %d TX FIFO Free level: %lu\n\n", BOARD_ID, HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan1));
 
+      error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
+      if (error_code != HAL_OK){
+        printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
+        printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
+      }
+
       if (received_data_can) {
         received_data_can = 0;
         // printf("\rBoard %d Received message bytes: %d\n\n", BOARD_ID, rx_data_can[0]);
@@ -208,7 +215,7 @@ int main(void)
       // printf("\rCAN Disabled!\n\n");
     }
 
-    HAL_Delay(20);
+    HAL_Delay(1000);
 
     /* USER CODE END WHILE */
 
@@ -485,7 +492,7 @@ static void FDCAN_Config(){
     Error_Handler();
   }
 
-  tx_header.Identifier = 0x400;
+  tx_header.Identifier = 0x6AB;
   tx_header.IdType = FDCAN_STANDARD_ID;
   tx_header.TxFrameType = FDCAN_DATA_FRAME;
   tx_header.DataLength = FDCAN_DLC_BYTES_1;
@@ -576,23 +583,34 @@ void process_Display_Msg(){
           CLEAR_BIT(tx_data_uart4[0], 1<<BRAKE_BIT_POS);
         }
       }
-      else if(rx_data_uart4[3] == '1'){
-        printf("Button %c On", rx_data_uart4[2]);
+      else if(rx_data_uart4[2] == 'e'){
+        if(rx_data_uart4[3] == '1'){
+          printf("ACK ERR");
+          tx_header.Identifier = 0x6AB;
+        }
+        else if(rx_data_uart4[3] == '0'){
+          printf("ACK OK");
+          tx_header.Identifier = 0x128;
+        }
       }
-      else if(rx_data_uart4[3] == '0'){
-        printf("Button %c Off", rx_data_uart4[2]);
+      else {
+        uint8_t btn_nb = rx_data_uart4[2] -'0';
+        if(rx_data_uart4[3] == '1'){
+          SET_BIT(tx_data_can[0], 1<<btn_nb);
+          printf("Button %d On", btn_nb);
+        }
+        else if(rx_data_uart4[3] == '0'){
+          CLEAR_BIT(tx_data_can[0], 1<<btn_nb);
+          printf("Button %d Off", btn_nb);
+        }
+        break;
       }
-      break;
     }
   }
 
   printf("\n\n");
 
-  error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
-  if (error_code != HAL_OK){
-    printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
-    printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
-  }
+  printf("\rSent message: %02X\n\n", tx_data_can[0]);
 
   rx_uart4_len = 0;
 }
