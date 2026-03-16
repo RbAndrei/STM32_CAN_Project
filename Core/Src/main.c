@@ -41,6 +41,15 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define BOARD_ID 2
+
+#define SIGNAL_RIGHT_BIT_POS 0
+#define SIGNAL_LEFT_BIT_POS 1
+#define BRAKE_BIT_POS 2
+#define POSITION_BIT_POS 3
+
+#define SIGNAL_RIGHT_PIN GPIO_PIN_4
+#define BRAKE_PIN GPIO_PIN_5
+#define POSITION_PIN GPIO_PIN_10
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -58,10 +67,11 @@ DMA_HandleTypeDef hdma_lpuart1_tx;
 
 /* USER CODE BEGIN PV */
 FDCAN_TxHeaderTypeDef tx_header;
-uint8_t tx_data_can[1] = {0xE7};
+uint8_t tx_data_can[2] = {0xE7, 0};
 
 FDCAN_RxHeaderTypeDef rx_header;
-uint8_t rx_data_can[1];
+uint8_t rx_data_can[2] = {0, 0};
+uint8_t prev_data_can[2] = {0, 0};
 uint8_t received_data_can = 0;
 
 uint8_t can_enable = 1;
@@ -75,6 +85,7 @@ static void MX_LPUART1_UART_Init(void);
 static void MX_FDCAN1_Init(void);
 /* USER CODE BEGIN PFP */
 static void FDCAN_Config(void);
+static void process_CAN_MSG(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -125,15 +136,19 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_4, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_5, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_RESET);
 
   uint32_t error_code = HAL_OK;
 
   while (1)
   {
     can_enable = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_9);
+
+    HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_SET);
 
     if(can_enable) {
 
@@ -152,8 +167,7 @@ int main(void)
       // printf("\rBoard %d TX FIFO Free level: %lu\n\n", BOARD_ID, HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan1));
 
       if (received_data_can) {
-        received_data_can = 0;
-        // printf("\rBoard %d Received message bytes: %d\n\n", BOARD_ID, rx_data_can[0]);
+        process_CAN_MSG();
       }
 
     }
@@ -414,6 +428,44 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
     received_data_can = 1;
   }
 }
+
+void process_CAN_MSG(void){
+  printf("\r\nReceived message: %02X %02X\n\n", rx_data_can[0], rx_data_can[1]);
+  
+  if(rx_data_can[0] != prev_data_can[0] && rx_data_can[1] != prev_data_can[1]){
+    HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, READ_BIT(rx_data_can[0], 1<<SIGNAL_RIGHT_BIT_POS));
+    HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, READ_BIT(rx_data_can[0], 1<<BRAKE_BIT_POS));
+    HAL_GPIO_WritePin(GPIOB, POSITION_PIN, READ_BIT(rx_data_can[0], 1<<POSITION_BIT_POS));
+
+    if(READ_BIT(rx_data_can[0], 1<<SIGNAL_RIGHT_BIT_POS)) {
+      printf("\rSignal Right On\n");
+    }
+    else{
+      printf("\rSignal Right Off\n");
+    }
+
+    if(READ_BIT(rx_data_can[0], 1<<SIGNAL_LEFT_BIT_POS)) {
+      printf("\rSignal Left On\n");
+    }
+    else{
+      printf("\rSignal Left Off\n");
+    }
+
+    if(READ_BIT(rx_data_can[0], 1<<BRAKE_BIT_POS)) {
+      printf("\rBrake Light On\n");
+    }
+    else{
+      printf("\rBrake Light Off\n");
+    }
+
+    if(READ_BIT(rx_data_can[0], 1<<POSITION_BIT_POS)) {
+      printf("\rPosition Light On\n");
+    }
+    else{
+      printf("\rPosition Light Off\n");
+    }
+  }
+}
 /* USER CODE END 4 */
 
 /**
@@ -431,6 +483,7 @@ void Error_Handler(void)
   }
   /* USER CODE END Error_Handler_Debug */
 }
+
 #ifdef USE_FULL_ASSERT
 /**
   * @brief  Reports the name of the source file and the source line number
