@@ -21,11 +21,12 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "Nextion.h"
+#include "stm32g491xx.h"
 #include "stm32g4xx.h"
 #include "stm32g4xx_hal.h"
 #include "stm32g4xx_hal_def.h"
 #include "stm32g4xx_hal_fdcan.h"
+#include "stm32g4xx_hal_gpio.h"
 #include "stm32g4xx_hal_uart.h"
 #include <stdint.h>
 #include <string.h>
@@ -52,28 +53,24 @@ void buttonCallback();
 FDCAN_HandleTypeDef hfdcan1;
 
 UART_HandleTypeDef hlpuart1;
-UART_HandleTypeDef huart4;
 DMA_HandleTypeDef hdma_lpuart1_rx;
 DMA_HandleTypeDef hdma_lpuart1_tx;
-DMA_HandleTypeDef hdma_uart4_rx;
-DMA_HandleTypeDef hdma_uart4_tx;
 
 /* USER CODE BEGIN PV */
 FDCAN_TxHeaderTypeDef tx_header;
-uint8_t tx_data_can[8] = "CANMSG";
-
+uint8_t tx_data_can[1] = {0xE7};
 
 FDCAN_RxHeaderTypeDef rx_header;
-uint8_t rx_data_can[8];
+uint8_t rx_data_can[1];
 uint8_t received_data_can = 0;
 
+uint8_t can_enable = 1;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_DMA_Init(void);
-static void MX_UART4_Init(void);
 static void MX_LPUART1_UART_Init(void);
 static void MX_FDCAN1_Init(void);
 /* USER CODE BEGIN PFP */
@@ -118,7 +115,6 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_DMA_Init();
-  MX_UART4_Init();
   MX_LPUART1_UART_Init();
   MX_FDCAN1_Init();
   /* USER CODE BEGIN 2 */
@@ -129,32 +125,43 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_4, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_5, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_RESET);
+
   uint32_t error_code = HAL_OK;
 
   while (1)
   {
-    error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
-    if (error_code != HAL_OK){
-      printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
-      printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
+    can_enable = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_9);
+
+    if(can_enable) {
+
+      // error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
+      // if (error_code != HAL_OK){
+      //   printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
+      //   printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
+      // }
+
+      FDCAN_ProtocolStatusTypeDef status;
+      HAL_FDCAN_GetProtocolStatus(&hfdcan1, &status);
+
+      // printf("\rBoard %d BusOff: %d\n", BOARD_ID, status.BusOff);
+      // printf("\rBoard %d ErrorPassive: %d\n", BOARD_ID, status.ErrorPassive);
+      // printf("\rBoard %d LastErrorCode: %d\n", BOARD_ID, status.LastErrorCode);
+      // printf("\rBoard %d TX FIFO Free level: %lu\n\n", BOARD_ID, HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan1));
+
+      if (received_data_can) {
+        received_data_can = 0;
+        // printf("\rBoard %d Received message bytes: %d\n\n", BOARD_ID, rx_data_can[0]);
+      }
+
+    }
+    else {
+      // printf("\rCAN Disabled!\n\n");
     }
 
-    FDCAN_ProtocolStatusTypeDef status;
-    HAL_FDCAN_GetProtocolStatus(&hfdcan1, &status);
-
-    printf("\rBoard %d BusOff: %d\n", BOARD_ID, status.BusOff);
-    printf("\rBoard %d ErrorPassive: %d\n", BOARD_ID, status.ErrorPassive);
-    printf("\rBoard %d LastErrorCode: %d\n", BOARD_ID, status.LastErrorCode);
-    printf("\rBoard %d TX FIFO Free level: %lu\n\n", BOARD_ID, HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan1));
-
-    HAL_Delay(500);
-
-    if (received_data_can) {
-      received_data_can = 0;
-      printf("\rBoard %d Received message: %s\n\n", BOARD_ID, rx_data_can);
-    }
-
-    HAL_Delay(500);
+    HAL_Delay(20);
 
     /* USER CODE END WHILE */
 
@@ -300,54 +307,6 @@ static void MX_LPUART1_UART_Init(void)
 }
 
 /**
-  * @brief UART4 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_UART4_Init(void)
-{
-
-  /* USER CODE BEGIN UART4_Init 0 */
-
-  /* USER CODE END UART4_Init 0 */
-
-  /* USER CODE BEGIN UART4_Init 1 */
-
-  /* USER CODE END UART4_Init 1 */
-  huart4.Instance = UART4;
-  huart4.Init.BaudRate = 9600;
-  huart4.Init.WordLength = UART_WORDLENGTH_8B;
-  huart4.Init.StopBits = UART_STOPBITS_1;
-  huart4.Init.Parity = UART_PARITY_NONE;
-  huart4.Init.Mode = UART_MODE_TX_RX;
-  huart4.Init.HwFlowCtl = UART_HWCONTROL_NONE;
-  huart4.Init.OverSampling = UART_OVERSAMPLING_16;
-  huart4.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
-  huart4.Init.ClockPrescaler = UART_PRESCALER_DIV1;
-  huart4.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
-  if (HAL_UART_Init(&huart4) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  if (HAL_UARTEx_SetTxFifoThreshold(&huart4, UART_TXFIFO_THRESHOLD_1_8) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  if (HAL_UARTEx_SetRxFifoThreshold(&huart4, UART_RXFIFO_THRESHOLD_1_8) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  if (HAL_UARTEx_DisableFifoMode(&huart4) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN UART4_Init 2 */
-
-  /* USER CODE END UART4_Init 2 */
-
-}
-
-/**
   * Enable DMA controller clock
   */
 static void MX_DMA_Init(void)
@@ -358,12 +317,6 @@ static void MX_DMA_Init(void)
   __HAL_RCC_DMA1_CLK_ENABLE();
 
   /* DMA interrupt init */
-  /* DMA1_Channel1_IRQn interrupt configuration */
-  HAL_NVIC_SetPriority(DMA1_Channel1_IRQn, 0, 0);
-  HAL_NVIC_EnableIRQ(DMA1_Channel1_IRQn);
-  /* DMA1_Channel2_IRQn interrupt configuration */
-  HAL_NVIC_SetPriority(DMA1_Channel2_IRQn, 0, 0);
-  HAL_NVIC_EnableIRQ(DMA1_Channel2_IRQn);
   /* DMA1_Channel3_IRQn interrupt configuration */
   HAL_NVIC_SetPriority(DMA1_Channel3_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(DMA1_Channel3_IRQn);
@@ -380,6 +333,7 @@ static void MX_DMA_Init(void)
   */
 static void MX_GPIO_Init(void)
 {
+  GPIO_InitTypeDef GPIO_InitStruct = {0};
   /* USER CODE BEGIN MX_GPIO_Init_1 */
 
   /* USER CODE END MX_GPIO_Init_1 */
@@ -389,6 +343,22 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10|GPIO_PIN_4|GPIO_PIN_5, GPIO_PIN_RESET);
+
+  /*Configure GPIO pins : PB10 PB4 PB5 */
+  GPIO_InitStruct.Pin = GPIO_PIN_10|GPIO_PIN_4|GPIO_PIN_5;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : PC9 */
+  GPIO_InitStruct.Pin = GPIO_PIN_9;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -427,7 +397,7 @@ static void FDCAN_Config(){
   tx_header.Identifier = 0x400;
   tx_header.IdType = FDCAN_STANDARD_ID;
   tx_header.TxFrameType = FDCAN_DATA_FRAME;
-  tx_header.DataLength = FDCAN_DLC_BYTES_8;
+  tx_header.DataLength = FDCAN_DLC_BYTES_1;
   tx_header.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
   tx_header.BitRateSwitch = FDCAN_BRS_OFF;
   tx_header.FDFormat = FDCAN_CLASSIC_CAN;
