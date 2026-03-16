@@ -21,11 +21,12 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "Nextion.h"
+#include "stm32g491xx.h"
 #include "stm32g4xx.h"
 #include "stm32g4xx_hal.h"
 #include "stm32g4xx_hal_def.h"
 #include "stm32g4xx_hal_fdcan.h"
+#include "stm32g4xx_hal_gpio.h"
 #include "stm32g4xx_hal_uart.h"
 #include <stdint.h>
 #include <string.h>
@@ -39,7 +40,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define BOARD_ID 2
+#define BOARD_ID 1
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -60,13 +61,23 @@ DMA_HandleTypeDef hdma_uart4_tx;
 
 /* USER CODE BEGIN PV */
 FDCAN_TxHeaderTypeDef tx_header;
-uint8_t tx_data_can[8] = "CANMSG";
-
+uint8_t tx_data_can[1] = {0xE7};
 
 FDCAN_RxHeaderTypeDef rx_header;
-uint8_t rx_data_can[8];
+uint8_t rx_data_can[1];
 uint8_t received_data_can = 0;
 
+uint8_t can_enable = 1;
+
+uint8_t rx_data_uart4[16];
+uint8_t rx_uart4_len = 0;
+uint8_t rx_byte;
+
+uint8_t nex_delim_cnt = 0;
+
+uint8_t received_data_uart4 = 0;
+
+uint8_t tx_data_uart4[32];
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -78,6 +89,7 @@ static void MX_LPUART1_UART_Init(void);
 static void MX_FDCAN1_Init(void);
 /* USER CODE BEGIN PFP */
 static void FDCAN_Config(void);
+static void process_Display_Msg();
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -124,6 +136,8 @@ int main(void)
   /* USER CODE BEGIN 2 */
   FDCAN_Config();
 
+  HAL_UART_Receive_IT(&huart4, rx_data_uart4, 1);
+
   printf("\n\rFinished initialization!\n");
   /* USER CODE END 2 */
 
@@ -131,30 +145,59 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   uint32_t error_code = HAL_OK;
 
+  GPIO_PinState pinstate;
+
   while (1)
   {
-    error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
-    if (error_code != HAL_OK){
-      printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
-      printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
+    // sprintf(tx_data_uart4, "t0.txt=\"%d\"", nb_sent);
+    // uint8_t len = strlen((char*)tx_data_uart4);
+
+    // tx_data_uart4[len++] = 0xFF;
+    // tx_data_uart4[len++] = 0xFF;
+    // tx_data_uart4[len++] = 0xFF;
+    // if(nb_sent == 1) {
+    //   nb_sent = 2;
+    // }
+    // else {
+    //   nb_sent = 1;
+    // }
+
+    // HAL_UART_Transmit(&huart4, tx_data_uart4, len, HAL_MAX_DELAY);
+
+    if(received_data_uart4)
+    {
+      process_Display_Msg();
     }
 
-    FDCAN_ProtocolStatusTypeDef status;
-    HAL_FDCAN_GetProtocolStatus(&hfdcan1, &status);
+    can_enable = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_9);
 
-    printf("\rBoard %d BusOff: %d\n", BOARD_ID, status.BusOff);
-    printf("\rBoard %d ErrorPassive: %d\n", BOARD_ID, status.ErrorPassive);
-    printf("\rBoard %d LastErrorCode: %d\n", BOARD_ID, status.LastErrorCode);
-    printf("\rBoard %d TX FIFO Free level: %lu\n\n", BOARD_ID, HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan1));
+    if(can_enable) {
 
-    HAL_Delay(500);
+      error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
+      if (error_code != HAL_OK){
+        // printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
+        // printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
+      }
 
-    if (received_data_can) {
-      received_data_can = 0;
-      printf("\rBoard %d Received message: %s\n\n", BOARD_ID, rx_data_can);
+      FDCAN_ProtocolStatusTypeDef status;
+      HAL_FDCAN_GetProtocolStatus(&hfdcan1, &status);
+
+      // printf("\rBoard %d BusOff: %d\n", BOARD_ID, status.BusOff);
+      // printf("\rBoard %d ErrorPassive: %d\n", BOARD_ID, status.ErrorPassive);
+      // printf("\rBoard %d LastErrorCode: %d\n", BOARD_ID, status.LastErrorCode);
+      // printf("\rBoard %d TX FIFO Free level: %lu\n\n", BOARD_ID, HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan1));
+
+      if (received_data_can) {
+        received_data_can = 0;
+        // printf("\rBoard %d Received message bytes: %d\n\n", BOARD_ID, rx_data_can[0]);
+      }
+
+    }
+    else {
+      // printf("\rCAN Disabled!\n\n");
     }
 
-    HAL_Delay(500);
+    HAL_Delay(20);
 
     /* USER CODE END WHILE */
 
@@ -380,6 +423,7 @@ static void MX_DMA_Init(void)
   */
 static void MX_GPIO_Init(void)
 {
+  GPIO_InitTypeDef GPIO_InitStruct = {0};
   /* USER CODE BEGIN MX_GPIO_Init_1 */
 
   /* USER CODE END MX_GPIO_Init_1 */
@@ -389,6 +433,12 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
+
+  /*Configure GPIO pin : PC9 */
+  GPIO_InitStruct.Pin = GPIO_PIN_9;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -427,7 +477,7 @@ static void FDCAN_Config(){
   tx_header.Identifier = 0x400;
   tx_header.IdType = FDCAN_STANDARD_ID;
   tx_header.TxFrameType = FDCAN_DATA_FRAME;
-  tx_header.DataLength = FDCAN_DLC_BYTES_8;
+  tx_header.DataLength = FDCAN_DLC_BYTES_1;
   tx_header.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
   tx_header.BitRateSwitch = FDCAN_BRS_OFF;
   tx_header.FDFormat = FDCAN_CLASSIC_CAN;
@@ -443,6 +493,69 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 
     received_data_can = 1;
   }
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
+  if(huart->Instance == UART4)
+    {
+      rx_data_uart4[rx_uart4_len++] = rx_byte;
+
+      if(rx_byte == 0xFF)
+          nex_delim_cnt++;
+      else
+          nex_delim_cnt = 0;
+
+      if(nex_delim_cnt == 3)
+      {
+          received_data_uart4 = 1;
+          rx_uart4_len -= 3;   // remove terminator
+      }
+
+      HAL_UART_Receive_IT(&huart4, &rx_byte, 1);
+    }
+}
+
+void process_Display_Msg(){
+  received_data_uart4 = 0;
+  printf("\r");
+  if(rx_data_uart4[1] == 's'){
+    if(rx_data_uart4[2] == 'l'){
+      if(rx_data_uart4[3] == '1'){
+        printf("Left Signal On");
+      }
+      else if(rx_data_uart4[3] == '0'){
+        printf("Left Signal Off");
+      }
+    }
+    else if(rx_data_uart4[2] == 'r'){
+      if(rx_data_uart4[3] == '1'){
+        printf("Right Signal On");
+      }
+      else if(rx_data_uart4[3] == '0'){
+        printf("Right Signal Off");
+      }
+    }
+    else if(rx_data_uart4[2] == 'b'){
+      if(rx_data_uart4[3] == '1'){
+        printf("Both Signals On");
+      }
+      else if(rx_data_uart4[3] == '0'){
+        printf("Both Signals Off");
+      }
+    }
+  }
+  else if(rx_data_uart4[1] == 'b'){
+    if(rx_data_uart4[3] == '1'){
+      printf("Button %c On", rx_data_uart4[2]);
+    }
+    else if(rx_data_uart4[3] == '0'){
+      printf("Button %c Off", rx_data_uart4[2]);
+    }
+  }
+
+  printf("\n\n");
+
+  rx_uart4_len = 0;
 }
 /* USER CODE END 4 */
 
