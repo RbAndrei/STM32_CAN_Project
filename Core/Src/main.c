@@ -388,7 +388,7 @@ static void FDCAN_Config(){
   filter_config_can1.FilterType = FDCAN_FILTER_RANGE;
   filter_config_can1.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
   filter_config_can1.FilterID1 = 0x000;
-  filter_config_can1.FilterID2 = 0x7FF;
+  filter_config_can1.FilterID2 = 0x300;
 
   if (HAL_FDCAN_ConfigFilter(&hfdcan1, &filter_config_can1) != HAL_OK){
     Error_Handler();
