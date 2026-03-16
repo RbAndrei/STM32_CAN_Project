@@ -41,6 +41,12 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define BOARD_ID 1
+
+#define SIGNAL_RIGHT_BIT_POS 0
+#define SIGNAL_LEFT_BIT_POS 1
+#define BRAKE_BIT_POS 2
+#define POSITION_BIT_POS 3
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -61,13 +67,28 @@ DMA_HandleTypeDef hdma_uart4_tx;
 
 /* USER CODE BEGIN PV */
 FDCAN_TxHeaderTypeDef tx_header;
-uint8_t tx_data_can[1] = {0xE7};
+uint8_t tx_data_can[2] = {0, 0};
+/* 
+tx_data_can[0]
+0000 POSLIGHT BRAKELIGHT SIGNALLEFT SIGNALRIGHT
+      |        |          |          |
+      |        |          |          |_________ 1 -> Signal Right Light On, 0 -> Signal Right Light Off
+      |        |          |
+      |        |          |_________ 1 -> Signal Left Light On, 0 -> Signal Left Light Off
+      |        |
+      |        |_________ 1 -> Brake Light On, 0 -> Brake Light Off
+      |
+      |_________ 1 -> Position/Parking Light On, 0 -> Position/Parking Light Off
+
+                                          
+*/
 
 FDCAN_RxHeaderTypeDef rx_header;
-uint8_t rx_data_can[1];
+uint8_t rx_data_can[2];
 uint8_t received_data_can = 0;
 
 uint8_t can_enable = 1;
+uint32_t error_code = HAL_OK;
 
 uint8_t rx_data_uart4[16];
 uint8_t rx_uart4_len = 0;
@@ -143,9 +164,6 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  uint32_t error_code = HAL_OK;
-
-  GPIO_PinState pinstate;
 
   while (1)
   {
@@ -172,13 +190,6 @@ int main(void)
     can_enable = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_9);
 
     if(can_enable) {
-
-      error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
-      if (error_code != HAL_OK){
-        // printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
-        // printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
-      }
-
       FDCAN_ProtocolStatusTypeDef status;
       HAL_FDCAN_GetProtocolStatus(&hfdcan1, &status);
 
@@ -518,42 +529,70 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 void process_Display_Msg(){
   received_data_uart4 = 0;
   printf("\r");
-  if(rx_data_uart4[1] == 's'){
-    if(rx_data_uart4[2] == 'l'){
+
+  switch (rx_data_uart4[1]) {
+    case 's': {
+      if(rx_data_uart4[2] == 'l' || rx_data_uart4[2] == 'b'){
+        if(rx_data_uart4[3] == '1'){
+          printf("Left Signal On");
+          SET_BIT(tx_data_uart4[0], 1<<SIGNAL_LEFT_BIT_POS);
+        }
+        else if(rx_data_uart4[3] == '0'){
+          printf("Left Signal Off");
+          CLEAR_BIT(tx_data_uart4[0], 1<<SIGNAL_LEFT_BIT_POS);
+        }
+      }
+      if(rx_data_uart4[2] == 'r' || rx_data_uart4[2] == 'b'){
+        if(rx_data_uart4[3] == '1'){
+          printf("Right Signal On");
+          SET_BIT(tx_data_uart4[0], 1<<SIGNAL_RIGHT_BIT_POS);
+        }
+        else if(rx_data_uart4[3] == '0'){
+          printf("Right Signal Off");
+          CLEAR_BIT(tx_data_uart4[0], 1<<SIGNAL_RIGHT_BIT_POS);
+        }
+      }
+      break;
+    }
+    case 'p': {
       if(rx_data_uart4[3] == '1'){
-        printf("Left Signal On");
+        printf("Position Light On");
+        SET_BIT(tx_data_uart4[0], 1<<POSITION_BIT_POS);
       }
       else if(rx_data_uart4[3] == '0'){
-        printf("Left Signal Off");
+        printf("Position Light Off");
+        CLEAR_BIT(tx_data_uart4[0], 1<<POSITION_BIT_POS);
       }
+      break;
     }
-    else if(rx_data_uart4[2] == 'r'){
-      if(rx_data_uart4[3] == '1'){
-        printf("Right Signal On");
+    case 'b': {
+      if(rx_data_uart4[2] == 'l'){
+        if(rx_data_uart4[3] == '1'){
+          printf("Brake Light On");
+          SET_BIT(tx_data_uart4[0], 1<<BRAKE_BIT_POS);
+        }
+        else if(rx_data_uart4[3] == '0'){
+          printf("Brake Light Off");
+          CLEAR_BIT(tx_data_uart4[0], 1<<BRAKE_BIT_POS);
+        }
+      }
+      else if(rx_data_uart4[3] == '1'){
+        printf("Button %c On", rx_data_uart4[2]);
       }
       else if(rx_data_uart4[3] == '0'){
-        printf("Right Signal Off");
+        printf("Button %c Off", rx_data_uart4[2]);
       }
-    }
-    else if(rx_data_uart4[2] == 'b'){
-      if(rx_data_uart4[3] == '1'){
-        printf("Both Signals On");
-      }
-      else if(rx_data_uart4[3] == '0'){
-        printf("Both Signals Off");
-      }
-    }
-  }
-  else if(rx_data_uart4[1] == 'b'){
-    if(rx_data_uart4[3] == '1'){
-      printf("Button %c On", rx_data_uart4[2]);
-    }
-    else if(rx_data_uart4[3] == '0'){
-      printf("Button %c Off", rx_data_uart4[2]);
+      break;
     }
   }
 
   printf("\n\n");
+
+  error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
+  if (error_code != HAL_OK){
+    printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
+    printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
+  }
 
   rx_uart4_len = 0;
 }
