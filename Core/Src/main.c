@@ -165,9 +165,9 @@ int main(void)
 
     if(received_data_uart4)
     {
-      HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
+      printf("\rReceived UART data: %02X\n\n", rx_data_uart4);
+      HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, &tx_data_can);
       received_data_uart4 = 0;
-      HAL_UART_Receive_IT(&huart4, &rx_data_uart4, 1);
     }
 
     can_enable = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_9);
@@ -494,6 +494,8 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
     {
       tx_data_can = rx_data_uart4;
       received_data_uart4 = 1;
+
+      HAL_UART_Receive_IT(&huart4, &rx_data_uart4, 1);
     }
 }
 /* USER CODE END 4 */
