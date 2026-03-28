@@ -1,0 +1,11 @@
+#define SIGNAL_RIGHT_OFF 0x32
+#define SIGNAL_RIGHT_ON 0x33
+
+#define SIGNAL_LEFT_OFF 0x42
+#define SIGNAL_LEFT_ON 0x43
+
+#define BRAKE_OFF 0x52
+#define BRAKE_ON 0x53
+
+#define POSITION_OFF 0x72
+#define POSITION_ON 0x73
