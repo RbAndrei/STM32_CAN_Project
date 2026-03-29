@@ -43,8 +43,8 @@
 /* USER CODE BEGIN PD */
 #define BOARD_ID 2
 
-#define SIGNAL_RIGHT_PIN GPIO_PIN_4
-#define BRAKE_PIN GPIO_PIN_5
+#define SIGNAL_RIGHT_PIN GPIO_PIN_5
+#define BRAKE_PIN GPIO_PIN_4
 #define POSITION_PIN GPIO_PIN_10
 /* USER CODE END PD */
 
@@ -136,6 +136,16 @@ int main(void)
   HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_RESET);
   HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_RESET);
 
+  HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_SET);
+
+  HAL_Delay(500);
+
+  HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_RESET);
+
   uint32_t error_code = HAL_OK;
 
   while (1)
@@ -167,8 +177,6 @@ int main(void)
     else {
       // printf("\rCAN Disabled!\n\n");
     }
-
-    HAL_Delay(20);
 
     /* USER CODE END WHILE */
 
@@ -413,7 +421,6 @@ static void FDCAN_Config(){
 }
 
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs) {
-  printf("In CAN IT Function.");
   if((RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) != RESET) {
     if (HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &rx_header, &rx_data_can) != HAL_OK) {
       Error_Handler();
@@ -424,20 +431,26 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 }
 
 void process_CAN_MSG(void){
-  printf("\r\nReceived message: %02X\n\n", rx_data_can);
+  printf("\rReceived message: %02X\n", rx_data_can);
 
   switch (rx_data_can) {
     case SIGNAL_RIGHT_OFF: HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_RESET); 
+      printf("\rSignal Right OFF.\n\n");
       break;
     case SIGNAL_RIGHT_ON: HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_SET);
+      printf("\rSignal Right ON.\n\n");
       break;
     case BRAKE_OFF: HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_RESET);
+      printf("\rBrake OFF.\n\n");
       break;
     case BRAKE_ON: HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_SET);
+      printf("\rBrake ON.\n\n");
       break;
     case POSITION_OFF: HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_RESET);
+      printf("\rPosition OFF.\n\n");
       break;
     case POSITION_ON: HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_SET);
+      printf("\rPosition ON.\n\n");
       break;
   }
 }
