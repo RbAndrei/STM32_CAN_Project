@@ -24,6 +24,8 @@
 #include "stm32g491xx.h"
 #include "stm32g4xx.h"
 #include "stm32g4xx_hal.h"
+#include "stm32g4xx_hal_adc.h"
+#include "stm32g4xx_hal_adc_ex.h"
 #include "stm32g4xx_hal_def.h"
 #include "stm32g4xx_hal_fdcan.h"
 #include "stm32g4xx_hal_gpio.h"
@@ -43,9 +45,19 @@
 /* USER CODE BEGIN PD */
 #define BOARD_ID 2
 
-#define SIGNAL_RIGHT_PIN GPIO_PIN_5
-#define BRAKE_PIN GPIO_PIN_4
-#define POSITION_PIN GPIO_PIN_10
+#define LOW GPIO_PIN_RESET
+#define HIGH GPIO_PIN_SET
+
+#define CS_PIN              GPIOA, GPIO_PIN_0*
+#define SEL0_PIN            GPIOA, GPIO_PIN_8
+#define SEL1_PIN            GPIOA, GPIO_PIN_10
+#define FAULTRST_PIN        GPIOA, GPIO_PIN_9
+
+#define SIGNAL_RIGHT_PIN    GPIOB, GPIO_PIN_5
+#define BRAKE_PIN           GPIOB, GPIO_PIN_4
+#define POSITION_PIN        GPIOB, GPIO_PIN_10
+
+#define CAN_ENABLE_PIN      GPIOC, GPIO_PIN_9
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -56,6 +68,9 @@ void buttonCallback();
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+ADC_HandleTypeDef hadc1;
+DMA_HandleTypeDef hdma_adc1;
+
 FDCAN_HandleTypeDef hfdcan1;
 
 UART_HandleTypeDef hlpuart1;
@@ -71,6 +86,8 @@ uint8_t rx_data_can = 0;
 uint8_t received_data_can = 0;
 
 uint8_t can_enable = 1;
+
+uint32_t value_adc;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -79,6 +96,7 @@ static void MX_GPIO_Init(void);
 static void MX_DMA_Init(void);
 static void MX_LPUART1_UART_Init(void);
 static void MX_FDCAN1_Init(void);
+static void MX_ADC1_Init(void);
 /* USER CODE BEGIN PFP */
 static void FDCAN_Config(void);
 static void process_CAN_MSG(void);
@@ -124,59 +142,78 @@ int main(void)
   MX_DMA_Init();
   MX_LPUART1_UART_Init();
   MX_FDCAN1_Init();
+  MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
   FDCAN_Config();
+  HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED);
+  HAL_ADC_Start_DMA(&hadc1, &value_adc, 1);
 
   printf("\n\rFinished initialization!\n");
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(SEL0_PIN, LOW);
+  HAL_GPIO_WritePin(SEL1_PIN, LOW);
 
-  HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_SET);
-  HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_SET);
-  HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(FAULTRST_PIN, HIGH);
+
+  HAL_GPIO_WritePin(SIGNAL_RIGHT_PIN, HIGH);
+  HAL_GPIO_WritePin(BRAKE_PIN, HIGH);
+  HAL_GPIO_WritePin(POSITION_PIN, HIGH);
 
   HAL_Delay(500);
 
-  HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(SIGNAL_RIGHT_PIN, LOW);
+  HAL_GPIO_WritePin(BRAKE_PIN, LOW);
+  HAL_GPIO_WritePin(POSITION_PIN, LOW);
 
   uint32_t error_code = HAL_OK;
+  uint8_t cs_state = 0;
 
   while (1)
   {
-    can_enable = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_9);
+    can_enable = HAL_GPIO_ReadPin(CAN_ENABLE_PIN);
 
     if(can_enable) {
 
-      // error_code = HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx_header, (uint8_t *)tx_data_can);
-      // if (error_code != HAL_OK){
-      //   printf("\rBoard %d Transmission error!\n\n", BOARD_ID);
-      //   printf("\rBoard %d Error code: 0x%lX\n\n", BOARD_ID, error_code);
-      // }
-
       FDCAN_ProtocolStatusTypeDef status;
       HAL_FDCAN_GetProtocolStatus(&hfdcan1, &status);
-
-      // printf("\rBoard %d BusOff: %d\n", BOARD_ID, status.BusOff);
-      // printf("\rBoard %d ErrorPassive: %d\n", BOARD_ID, status.ErrorPassive);
-      // printf("\rBoard %d LastErrorCode: %d\n", BOARD_ID, status.LastErrorCode);
-      // printf("\rBoard %d TX FIFO Free level: %lu\n\n", BOARD_ID, HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan1));
 
       if (received_data_can) {
         process_CAN_MSG();
         received_data_can = 0;
       }
-
     }
     else {
-      // printf("\rCAN Disabled!\n\n");
+      //nothing
     }
+
+    printf("\e[1;1H\e[2J"); 
+
+    HAL_GPIO_WritePin(SEL0_PIN, LOW);
+    HAL_GPIO_WritePin(SEL1_PIN, LOW);
+
+    cs_state = HAL_ADC_GetValue(&hadc1);
+    printf("\r00: CS state: %d\n", cs_state);
+
+    HAL_GPIO_WritePin(SEL0_PIN, HIGH);
+    HAL_GPIO_WritePin(SEL1_PIN, LOW);
+
+    cs_state = HAL_ADC_GetValue(&hadc1);
+    printf("\r01: CS state: %d\n", cs_state);
+
+    HAL_GPIO_WritePin(SEL0_PIN, LOW);
+    HAL_GPIO_WritePin(SEL1_PIN, HIGH);
+
+    cs_state = HAL_ADC_GetValue(&hadc1);
+    printf("\r10: CS state: %d\n", cs_state);
+
+    HAL_GPIO_WritePin(SEL0_PIN, HIGH);
+    HAL_GPIO_WritePin(SEL1_PIN, HIGH);
+
+    cs_state = HAL_ADC_GetValue(&hadc1);
+    printf("\r11: CS state: %d\n\n", cs_state);
 
     /* USER CODE END WHILE */
 
@@ -229,6 +266,74 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+}
+
+/**
+  * @brief ADC1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_ADC1_Init(void)
+{
+
+  /* USER CODE BEGIN ADC1_Init 0 */
+
+  /* USER CODE END ADC1_Init 0 */
+
+  ADC_MultiModeTypeDef multimode = {0};
+  ADC_ChannelConfTypeDef sConfig = {0};
+
+  /* USER CODE BEGIN ADC1_Init 1 */
+
+  /* USER CODE END ADC1_Init 1 */
+
+  /** Common config
+  */
+  hadc1.Instance = ADC1;
+  hadc1.Init.ClockPrescaler = ADC_CLOCK_ASYNC_DIV256;
+  hadc1.Init.Resolution = ADC_RESOLUTION_12B;
+  hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
+  hadc1.Init.GainCompensation = 0;
+  hadc1.Init.ScanConvMode = ADC_SCAN_DISABLE;
+  hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
+  hadc1.Init.LowPowerAutoWait = DISABLE;
+  hadc1.Init.ContinuousConvMode = ENABLE;
+  hadc1.Init.NbrOfConversion = 1;
+  hadc1.Init.DiscontinuousConvMode = DISABLE;
+  hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
+  hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
+  hadc1.Init.DMAContinuousRequests = ENABLE;
+  hadc1.Init.Overrun = ADC_OVR_DATA_PRESERVED;
+  hadc1.Init.OversamplingMode = DISABLE;
+  if (HAL_ADC_Init(&hadc1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure the ADC multi-mode
+  */
+  multimode.Mode = ADC_MODE_INDEPENDENT;
+  if (HAL_ADCEx_MultiModeConfigChannel(&hadc1, &multimode) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Regular Channel
+  */
+  sConfig.Channel = ADC_CHANNEL_1;
+  sConfig.Rank = ADC_REGULAR_RANK_1;
+  sConfig.SamplingTime = ADC_SAMPLETIME_2CYCLES_5;
+  sConfig.SingleDiff = ADC_SINGLE_ENDED;
+  sConfig.OffsetNumber = ADC_OFFSET_NONE;
+  sConfig.Offset = 0;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN ADC1_Init 2 */
+
+  /* USER CODE END ADC1_Init 2 */
+
 }
 
 /**
@@ -332,6 +437,9 @@ static void MX_DMA_Init(void)
   __HAL_RCC_DMA1_CLK_ENABLE();
 
   /* DMA interrupt init */
+  /* DMA1_Channel1_IRQn interrupt configuration */
+  HAL_NVIC_SetPriority(DMA1_Channel1_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(DMA1_Channel1_IRQn);
   /* DMA1_Channel3_IRQn interrupt configuration */
   HAL_NVIC_SetPriority(DMA1_Channel3_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(DMA1_Channel3_IRQn);
@@ -362,6 +470,9 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10|GPIO_PIN_4|GPIO_PIN_5, GPIO_PIN_RESET);
 
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8|GPIO_PIN_9|GPIO_PIN_10, GPIO_PIN_RESET);
+
   /*Configure GPIO pins : PB10 PB4 PB5 */
   GPIO_InitStruct.Pin = GPIO_PIN_10|GPIO_PIN_4|GPIO_PIN_5;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
@@ -374,6 +485,13 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : PA8 PA9 PA10 */
+  GPIO_InitStruct.Pin = GPIO_PIN_8|GPIO_PIN_9|GPIO_PIN_10;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -434,23 +552,26 @@ void process_CAN_MSG(void){
   printf("\rReceived message: %02X\n", rx_data_can);
 
   switch (rx_data_can) {
-    case SIGNAL_RIGHT_OFF: HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_RESET); 
+    case SIGNAL_RIGHT_OFF: HAL_GPIO_WritePin(SIGNAL_RIGHT_PIN, LOW); 
       printf("\rSignal Right OFF.\n\n");
       break;
-    case SIGNAL_RIGHT_ON: HAL_GPIO_WritePin(GPIOB, SIGNAL_RIGHT_PIN, GPIO_PIN_SET);
+    case SIGNAL_RIGHT_ON: HAL_GPIO_WritePin(SIGNAL_RIGHT_PIN, HIGH);
       printf("\rSignal Right ON.\n\n");
       break;
-    case BRAKE_OFF: HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_RESET);
+    case BRAKE_OFF: HAL_GPIO_WritePin(BRAKE_PIN, LOW);
       printf("\rBrake OFF.\n\n");
       break;
-    case BRAKE_ON: HAL_GPIO_WritePin(GPIOB, BRAKE_PIN, GPIO_PIN_SET);
+    case BRAKE_ON: HAL_GPIO_WritePin(BRAKE_PIN, HIGH);
       printf("\rBrake ON.\n\n");
       break;
-    case POSITION_OFF: HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_RESET);
+    case POSITION_OFF: HAL_GPIO_WritePin(POSITION_PIN, LOW);
       printf("\rPosition OFF.\n\n");
       break;
-    case POSITION_ON: HAL_GPIO_WritePin(GPIOB, POSITION_PIN, GPIO_PIN_SET);
+    case POSITION_ON: HAL_GPIO_WritePin(POSITION_PIN, HIGH);
       printf("\rPosition ON.\n\n");
+      break;
+    default:
+      printf("\rUnrecognized command/\n\n");
       break;
   }
 }
@@ -471,7 +592,6 @@ void Error_Handler(void)
   }
   /* USER CODE END Error_Handler_Debug */
 }
-
 #ifdef USE_FULL_ASSERT
 /**
   * @brief  Reports the name of the source file and the source line number
