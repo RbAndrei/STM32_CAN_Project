@@ -48,7 +48,7 @@
 #define LOW GPIO_PIN_RESET
 #define HIGH GPIO_PIN_SET
 
-#define CS_PIN              GPIOA, GPIO_PIN_0*
+#define CS_PIN              GPIOA, GPIO_PIN_0
 #define SEL0_PIN            GPIOA, GPIO_PIN_8
 #define SEL1_PIN            GPIOA, GPIO_PIN_10
 #define FAULTRST_PIN        GPIOA, GPIO_PIN_9
